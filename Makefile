@@ -16,6 +16,14 @@ else
 TEST_DATABASE_URL ?= postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(DB_PORT)/$(TEST_DB)
 endif
 
+# O E2E acessa a stack pelas portas publicadas no host, as mesmas do .env
+API_PORT ?= 8000
+FRONTEND_PORT ?= 5173
+E2E_BASE_URL ?= http://localhost:$(FRONTEND_PORT)
+E2E_API_URL ?= http://localhost:$(API_PORT)
+# No CI: make front-e2e-install PLAYWRIGHT_DEPS=--with-deps (instala também as bibliotecas do sistema)
+PLAYWRIGHT_DEPS ?=
+
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
 NPM := npm
@@ -33,10 +41,11 @@ SERVICE ?=
 .PHONY: help install run lint format format-check check test test-unit test-integration clean \
 	env up down build restart ps logs db-shell api-shell reset \
 	db-up db-teste migrate migrate-down migration seed \
-	front-install front-dev front-lint front-format front-check front-test front-build
+	front-install front-dev front-lint front-format front-check front-test front-build \
+	front-e2e-install e2e
 
 help: ## Lista os comandos disponíveis
-	@grep -E '^[a-zA-Z_-]+:.*## ' "$(firstword $(MAKEFILE_LIST))" | \
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' "$(firstword $(MAKEFILE_LIST))" | \
 		awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
 install: ## Instala as dependências do backend
@@ -56,9 +65,10 @@ format-check: ## Verifica a formatação sem alterar os arquivos
 
 check: lint format-check ## Roda lint e verificação de formatação
 
-test: db-teste ## Sobe o banco de testes e roda todos os testes do backend e do frontend
+test: db-teste ## Roda tudo: Pytest, Vitest e o E2E com a stack do compose no ar
 	cd "$(BACKEND_DIR)" && DATABASE_URL="$(TEST_DATABASE_URL)" $(PYTEST)
 	cd "$(FRONTEND_DIR)" && $(NPM) test
+	$(MAKE) e2e
 
 test-unit: ## Roda só os testes unitários do backend
 	cd "$(BACKEND_DIR)" && DATABASE_URL="$(TEST_DATABASE_URL)" $(PYTEST) tests/unit
@@ -75,8 +85,9 @@ env: ## Cria o .env a partir do .env.example, se ainda não existir
 	@if [ -f .env ]; then echo ".env encontrado, nada foi alterado"; \
 	else cp .env.example .env && echo ".env criado a partir do .env.example"; fi
 
-up: ## Faz o build e sobe os serviços em segundo plano
-	$(COMPOSE) up --build -d
+# --wait só devolve o terminal com db, backend e frontend saudáveis (ou falha)
+up: ## Faz o build, sobe os serviços e espera todos ficarem saudáveis
+	$(COMPOSE) up --build -d --wait
 
 down: ## Derruba os serviços (os dados do banco ficam no volume)
 	$(COMPOSE) down
@@ -86,7 +97,7 @@ build: ## Faz só o build das imagens
 
 restart: ## Derruba e sobe os serviços de novo
 	$(COMPOSE) down
-	$(COMPOSE) up --build -d
+	$(COMPOSE) up --build -d --wait
 
 ps: ## Mostra o estado e a saúde dos serviços
 	$(COMPOSE) ps
@@ -133,6 +144,12 @@ front-test: ## Roda os testes do frontend (Vitest)
 
 front-build: ## Gera o build de produção do frontend em frontend/dist
 	cd "$(FRONTEND_DIR)" && $(NPM) run build
+
+front-e2e-install: ## Instala o Chromium usado pelo Playwright
+	cd "$(FRONTEND_DIR)" && npx playwright install $(PLAYWRIGHT_DEPS) chromium
+
+e2e: up ## Sobe a stack do compose e roda o E2E do Playwright contra ela
+	cd "$(FRONTEND_DIR)" && E2E_BASE_URL="$(E2E_BASE_URL)" E2E_API_URL="$(E2E_API_URL)" $(NPM) run e2e
 
 migrate: db-up ## Aplica as migrations pendentes no banco do compose
 	cd "$(BACKEND_DIR)" && $(ALEMBIC) upgrade head
