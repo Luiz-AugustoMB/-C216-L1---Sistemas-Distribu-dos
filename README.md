@@ -2,101 +2,100 @@
 
 Projeto final do laboratório de C216 (Sistemas Distribuídos, Inatel).
 
-## O problema
+## Objetivo e tema
 
 A sala de estudos do grupo tem livros técnicos caros e poucos exemplares de cada um. Perto
-das provas, todo mundo quer o mesmo livro ao mesmo tempo. Hoje o controle é informal: ninguém
-sabe com quem o livro está, até quando ele fica com a pessoa nem quem pediu primeiro.
+das provas todo mundo quer o mesmo livro ao mesmo tempo, e sem controle ninguém sabe com
+quem o livro está, até quando ele fica com a pessoa nem quem pediu primeiro.
 
-O Acervo vai registrar os empréstimos com prazo de devolução, manter uma fila de reserva por
-ordem de pedido para os livros disputados, permitir renovação quando não houver ninguém na
-fila e mostrar um painel com indicadores de uso do acervo.
+O Acervo resolve isso: registra cada empréstimo com prazo de devolução, mantém uma fila de
+reserva na ordem dos pedidos para os livros disputados, só deixa renovar quando ninguém
+está esperando e mostra um painel com os atrasos e os livros mais procurados.
 
-## Stack
+## Funcionalidades
 
-- Backend: FastAPI, Poetry, Ruff
-- Banco de dados: PostgreSQL, SQLAlchemy, Alembic
-- Frontend: React, Vite, Tailwind, Biome
-- Testes: Pytest, Vitest, Playwright
-- Infraestrutura: Docker Compose, GitHub Actions
+- Cadastro de livros (título, autor, ISBN, ano e exemplares) com busca e filtro de
+  disponíveis. Cada livro mostra quantos exemplares estão livres, emprestados e separados
+  para reserva, e o tamanho da fila.
+- Cadastro de leitores, com os empréstimos ativos, a indicação de atraso e o histórico de
+  empréstimos de cada um.
+- Empréstimo, devolução e renovação, com o status (ativo, atrasado ou devolvido) e os dias
+  de atraso calculados a partir das datas.
+- Fila de reserva: quem quer um livro sem exemplar livre entra na fila; na devolução o
+  exemplar fica separado para o primeiro, que tem um prazo para retirar.
+- Painel com os empréstimos atrasados e os 5 livros mais emprestados.
+- Dados de exemplo para começar (`make seed`).
 
-## Etapas do desenvolvimento
+## Tecnologias
 
-- [x] 1. Repositório, Poetry e Makefile
-- [x] 2. Docker (Dockerfile do backend e compose com PostgreSQL)
-- [x] 3. Testes e CI (Pytest e GitHub Actions)
-- [x] 4. Persistência (SQLAlchemy e Alembic)
-- [x] 5. API e regras de negócio (FastAPI)
-- [x] 6. Frontend (React, Vite, Tailwind, Biome)
-- [ ] 7. Integração, E2E e fechamento
+- Backend: Python 3.11, FastAPI, SQLAlchemy 2, Alembic, psycopg 3, pydantic-settings, Poetry
+  e Ruff.
+- Banco de dados: PostgreSQL 16.
+- Frontend: React 19, Vite 8, Tailwind CSS 4 e Biome, servido pelo nginx no container.
+- Testes: Pytest, Vitest com Testing Library, e Playwright para o E2E.
+- Infraestrutura: Docker Compose, Makefile e GitHub Actions.
 
-## Como rodar
+## Arquitetura
 
-Pré-requisitos: Python 3.11, Poetry e Make.
-
-```bash
-make install
-make migrate   # sobe o PostgreSQL do compose e cria as tabelas
-make run
+```
+navegador  ->  frontend (nginx, porta 5173)  ->  arquivos estáticos do React
+navegador  ->  API (FastAPI, porta 8000)  ->  PostgreSQL (serviço db, porta 5432)
 ```
 
-Com a API no ar:
+O frontend é um conjunto de arquivos estáticos: o nginx só entrega o HTML, o JavaScript e o
+CSS. Quem chama a API é o JavaScript rodando no navegador, fora da rede do Docker. Por isso
+a `VITE_API_URL` é `http://localhost:8000`, a porta publicada da API no host, e não o nome
+do serviço `backend`, que só existe dentro da rede do compose. Como o frontend e a API ficam
+em origens diferentes, a API libera no CORS só as origens de `CORS_ORIGINS`.
 
-- http://localhost:8000/health retorna `{"status": "ok"}`
-- http://localhost:8000/docs abre a documentação interativa
+A API é dividida em camadas: as rotas recebem e devolvem os dados, os services aplicam as
+regras e fazem o commit, os repositórios fazem as consultas e os schemas do Pydantic validam
+a entrada. As regras de negócio ficam em funções puras, testadas sem banco.
 
-A porta pode ser trocada na chamada: `make run PORT=8001`.
+No compose, cada serviço só sobe depois que o anterior fica saudável: o backend espera o
+banco, e o frontend espera o backend.
 
-## Rodando com Docker
+## Estrutura de pastas
 
-Pré-requisito: Docker Desktop em execução.
-
-```bash
-make env   # cria o .env a partir do .env.example
-make up    # faz o build e sobe o banco e a API
-make ps    # db e backend devem aparecer como healthy
-make seed  # opcional: cadastra livros e leitores de exemplo
+```
+.
+├── backend/
+│   ├── alembic/            migrations do banco
+│   ├── app/
+│   │   ├── api/            rotas e dependências do FastAPI
+│   │   ├── core/           configuração, relógio e erros de domínio
+│   │   ├── database/       base do SQLAlchemy e sessão
+│   │   ├── models/         tabelas
+│   │   ├── repositories/   consultas ao banco
+│   │   ├── schemas/        entrada e saída da API
+│   │   ├── services/       regras de negócio
+│   │   └── seed.py         dados de exemplo
+│   ├── tests/              unit/ e integration/
+│   └── Dockerfile
+├── frontend/
+│   ├── src/
+│   │   ├── components/     cabeçalho, campos e mensagens
+│   │   ├── hooks/          rota pelo hash e carregamento de dados
+│   │   ├── pages/          as cinco telas
+│   │   ├── services/       chamadas à API
+│   │   └── utils/          datas e rótulos de status
+│   ├── tests/              unit/, integration/ (Vitest) e e2e/ (Playwright)
+│   └── Dockerfile
+├── .github/workflows/      CI do backend, do frontend e do E2E
+├── docker-compose.yml
+├── Makefile
+└── .env.example
 ```
 
-O `make seed` só grava quando não há nenhum livro nem leitor, então pode ser rodado de novo
-sem duplicar nada.
+## Pré-requisitos
 
-Com os serviços no ar:
-
-- http://localhost:8000/health retorna `{"status": "ok"}`
-- http://localhost:8000/docs abre a documentação interativa
-
-Antes de subir a API, o container do backend aplica as migrations pendentes
-(`alembic upgrade head`).
-
-Se as portas 8000 ou 5432 já estiverem em uso, basta trocar `API_PORT` e `DB_PORT` no
-`.env`.
-
-## Frontend em desenvolvimento
-
-Pré-requisitos: Node.js LTS e a API no ar (`make up`).
-
-```bash
-make front-install  # instala as dependências exatas do package-lock.json
-make front-dev      # abre em http://localhost:5173
-```
-
-O frontend chama a API no endereço de `VITE_API_URL`, lido do `.env` da raiz. A API só
-aceita chamadas das origens listadas em `CORS_ORIGINS`, que por padrão é
-`http://localhost:5173`. Se trocar a `API_PORT`, ajuste também a `VITE_API_URL`.
-
-As telas são Livros, Leitores, Empréstimos, Reservas e Painel. O endereço de cada uma fica
-no hash da URL (`#/livros`, `#/reservas`...), então recarregar a página mantém a tela.
-
-```bash
-make front-check  # Biome: lint, formatação e ordem dos imports
-make front-test   # Vitest
-make front-build  # build de produção em frontend/dist
-```
+- Para rodar com Docker: Docker Desktop (ou Docker Engine com Compose) e Make.
+- Para desenvolver e rodar os testes: também Python 3.11, Poetry e Node.js 24.
 
 ## Variáveis de ambiente
 
-O `.env` é criado pelo `make env` e não vai para o repositório.
+O `.env` é criado pelo `make env` a partir do `.env.example` e não vai para o repositório.
+O compose e o Makefile leem esse arquivo.
 
 | Variável | Para que serve | Padrão no `.env.example` |
 |---|---|---|
@@ -105,48 +104,59 @@ O `.env` é criado pelo `make env` e não vai para o repositório.
 | `POSTGRES_DB` | Nome do banco | `acervo` |
 | `API_PORT` | Porta da API no host | `8000` |
 | `DB_PORT` | Porta do PostgreSQL no host | `5432` |
-| `CORS_ORIGINS` | Origens do frontend que podem chamar a API, separadas por vírgula | `http://localhost:5173` |
-| `VITE_API_URL` | Endereço da API usado pelo frontend no navegador | `http://localhost:8000` |
+| `FRONTEND_PORT` | Porta do frontend no host | `5173` |
+| `CORS_ORIGINS` | Origens que podem chamar a API, separadas por vírgula | `http://localhost:5173` |
+| `VITE_API_URL` | Endereço da API usado pelo navegador | `http://localhost:8000` |
 
-O backend lê a conexão da variável `DATABASE_URL`, montada a partir dessas variáveis:
-
-- no container do backend, o compose aponta a URL para o serviço `db`, na porta 5432;
-- fora do Docker (`make test`, `make migrate`, `make migration`), o Makefile monta a URL com
-  `localhost` e a `DB_PORT`. Uma `DATABASE_URL` já definida no ambiente, como a do CI, tem
-  prioridade.
+As portas andam juntas: se mudar a `FRONTEND_PORT`, mude a porta em `CORS_ORIGINS`; se
+mudar a `API_PORT`, mude a porta em `VITE_API_URL`. A `VITE_API_URL` entra no build da
+imagem do frontend, então depois de trocá-la é preciso rodar `make up` de novo.
 
 O PostgreSQL só usa `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_DB` na primeira vez
 que sobe, quando cria o volume. Para trocar algum deles depois, rode `make reset`, que
 apaga os dados, e `make up` de novo.
 
-## Banco de dados e migrations
+Prazos e limites das regras têm valor padrão no código (`backend/app/core/config.py`):
+`PRAZO_EMPRESTIMO_DIAS`, `MAX_EMPRESTIMOS_ATIVOS`, `MAX_RENOVACOES`,
+`PRAZO_RETIRADA_RESERVA_DIAS` e `FUSO_HORARIO`. O backend lê cada uma do ambiente do
+processo, mas elas não estão no `.env.example` nem no `environment` do serviço `backend` no
+compose. Para trocar alguma no container, é preciso acrescentá-la ali.
 
-O banco é PostgreSQL, acessado pelo SQLAlchemy com o driver psycopg 3. São quatro tabelas:
+## Como rodar com Docker
 
-- `livros`: título, autor, ISBN, ano e quantidade de exemplares.
-- `leitores`: nome e e-mail de quem pega livros.
-- `emprestimos`: liga um livro a um leitor, com a data do empréstimo, a data prevista de
-  devolução, a data em que foi devolvido e o número de renovações.
-- `reservas`: fila de espera de um livro, na ordem de criação, com o status de cada pedido.
+```bash
+make env    # cria o .env a partir do .env.example
+make up     # faz o build e sobe db, backend e frontend, esperando os três ficarem saudáveis
+make ps     # os três aparecem como healthy
+make seed   # opcional: cadastra livros e leitores de exemplo
+```
 
-O status do empréstimo (ativo, atrasado ou devolvido) não fica em coluna: é calculado a
-partir das datas.
+O container do backend aplica as migrations pendentes antes de subir a API. O `make seed`
+só grava quando não há nenhum livro nem leitor, então pode ser rodado de novo sem duplicar
+nada.
 
-Estas regras ficam no próprio banco e valem para qualquer escrita, não só para a da API:
+Para começar do zero, apagando os dados: `make reset` e depois `make up`. Para parar sem
+perder os dados: `make down`.
 
-- ISBN do livro e e-mail do leitor são únicos.
-- CHECKs: `exemplares >= 1`, `renovacoes` entre 0 e 2, data prevista não anterior à data
-  do empréstimo e status da reserva só com os valores `na_fila`, `aguardando_retirada`,
-  `concluida`, `expirada` e `cancelada`.
-- Índice único parcial: um leitor só pode ter uma reserva aberta (`na_fila` ou
-  `aguardando_retirada`) por livro. As reservas fechadas ficam no histórico sem bloquear
-  uma nova.
-- As FKs de empréstimos e reservas não têm exclusão em cascata: o banco recusa excluir um
-  livro ou leitor que tenha empréstimo ou reserva.
+## Como rodar em desenvolvimento
 
-O esquema é criado pelas migrations do Alembic, em `backend/alembic/versions/`. O container
-do backend aplica as pendentes sempre que sobe. Para rodar na máquina local, contra o banco
-do compose:
+Com a API e o frontend rodando direto na máquina, com recarga automática:
+
+```bash
+make install        # dependências do backend
+make migrate        # sobe só o PostgreSQL do compose e cria as tabelas
+make run            # API em http://localhost:8000
+make front-install  # dependências do frontend
+make front-dev      # frontend em http://localhost:5173
+```
+
+O `make run` e o `make front-dev` usam as portas 8000 e 5173, as mesmas dos containers.
+Se os containers estiverem no ar, rode `make down` antes. O `make migrate` sobe de novo só o
+banco.
+
+## Migrations
+
+O esquema do banco é criado pelas migrations do Alembic, em `backend/alembic/versions/`.
 
 ```bash
 make migrate                    # aplica as migrations pendentes
@@ -154,8 +164,17 @@ make migrate-down               # desfaz a última migration
 make migration MSG="descricao"  # gera uma migration nova a partir dos models
 ```
 
-Toda migration gerada por autogenerate precisa ser revisada antes do commit: o Alembic não
-percebe tudo (por exemplo, a troca do nome de uma coluna vira remoção e criação).
+As tabelas são `livros`, `leitores`, `emprestimos` (liga um livro a um leitor, com as datas
+e o número de renovações) e `reservas` (a fila de um livro, com o status de cada pedido).
+Algumas regras ficam no próprio banco e valem para qualquer escrita:
+
+- ISBN do livro e e-mail do leitor são únicos.
+- CHECKs: `exemplares >= 1`, `renovacoes` entre 0 e 2, data prevista não anterior à data do
+  empréstimo e status da reserva só com os valores conhecidos.
+- Índice único parcial: um leitor só pode ter uma reserva aberta (`na_fila` ou
+  `aguardando_retirada`) por livro.
+- As chaves estrangeiras não têm exclusão em cascata: o banco recusa excluir livro ou leitor
+  que tenha empréstimo ou reserva.
 
 ## API
 
@@ -168,10 +187,12 @@ A documentação completa, com os campos de cada requisição e resposta, fica e
 | Empréstimos | `GET /emprestimos` (`status`, `livro_id`, `leitor_id`), `GET /emprestimos/{id}`, `POST /emprestimos`, `POST /emprestimos/{id}/devolucao`, `POST /emprestimos/{id}/renovacao` |
 | Reservas | `GET /reservas` (`livro_id`, `leitor_id`, `status`), `POST /reservas`, `DELETE /reservas/{id}` (cancela) |
 | Painel | `GET /painel` |
+| Saúde | `GET /health` |
 
 Respostas: 201 na criação, 204 na exclusão e no cancelamento, 404 quando o registro não
 existe, 409 quando uma regra impede a operação e 422 quando os dados enviados são inválidos.
-Nos erros 404 e 409 o corpo é `{"detail": "<mensagem para o usuário>"}`.
+Nos erros 404 e 409 o corpo é `{"detail": "<mensagem para o usuário>"}`, e o frontend
+mostra essa mensagem na tela.
 
 ## Regras de negócio
 
@@ -195,57 +216,56 @@ Nos erros 404 e 409 o corpo é `{"detail": "<mensagem para o usuário>"}`.
   só. O e-mail do leitor é guardado em minúsculas.
 - A data de hoje segue o fuso de São Paulo.
 
-Prazos e limites ficam no `Settings` (`backend/app/core/config.py`) e podem ser trocados
-por variável de ambiente: `PRAZO_EMPRESTIMO_DIAS`, `MAX_EMPRESTIMOS_ATIVOS`,
-`MAX_RENOVACOES`, `PRAZO_RETIRADA_RESERVA_DIAS` e `FUSO_HORARIO`.
+As reservas vencidas não dependem de agendador: elas são processadas no começo de toda
+operação que depende da fila, então ninguém vê a fila desatualizada.
 
 ## Testes
 
-Os testes do backend ficam em `backend/tests/` e usam Pytest:
-
-- `unit/`: chamam as funções direto, sem HTTP, servidor nem banco. As regras de negócio
-  ficam em funções puras (`backend/app/services/regras.py`), testadas aqui com datas
-  escolhidas, inclusive nas bordas (o dia da data prevista e o dia seguinte).
-- `integration/`: fazem requisições à API pelo `TestClient` do FastAPI, com PostgreSQL de
-  verdade, e conferem status, corpo e mensagens. Há um arquivo por recurso e um com o fluxo
-  completo da fila de reserva.
-
-As fixtures ficam em `backend/tests/conftest.py`:
-
-- `client`: o `TestClient` sem banco, usado pelos testes de `/health`.
-- `db_session`: aplica as migrations uma vez por execução e roda cada teste dentro de uma
-  transação desfeita no final, então nenhum dado fica no banco.
-- `api`: o `TestClient` usando a `db_session` e um relógio controlado pelo teste. A data
-  de "hoje" começa fixa e o teste avança os dias, então nenhum teste depende da data real.
-
-Na máquina local os testes usam o banco `acervo_teste`, criado pelo `make test` no mesmo
-PostgreSQL do compose. Assim os dados do `make seed` não interferem nos testes.
-
 ```bash
-make test               # cria o banco de testes, se faltar, e roda todos os testes
-make test-unit          # só os unitários
-make test-integration   # só os de integração (o banco precisa existir: make db-teste)
+make test               # roda tudo: Pytest, Vitest e E2E
+make test-unit          # só os unitários do backend
+make test-integration   # só os de integração do backend (o banco precisa existir: make db-teste)
+make front-test         # só o Vitest
+make e2e                # só o E2E (sobe a stack antes)
 ```
+
+- Backend, unitários (`backend/tests/unit`): as regras de negócio em funções puras, com
+  datas escolhidas, inclusive nas bordas (o dia da data prevista e o dia seguinte).
+- Backend, integração (`backend/tests/integration`): a API pelo `TestClient`, com
+  PostgreSQL de verdade. Cada teste roda numa transação desfeita no final e usa um relógio
+  controlado pelo teste, então nenhum teste depende da data real. Na máquina local os
+  testes usam o banco `acervo_teste`, criado no mesmo PostgreSQL do compose, para não
+  esbarrar nos dados do `make seed`.
+- Frontend (`frontend/tests/unit` e `frontend/tests/integration`): Vitest com Testing
+  Library e o `fetch` simulado. Cobrem a função `request`, os serviços, a validação, a
+  formatação de datas, os componentes e as telas de livros, empréstimos e reservas.
+- E2E (`frontend/tests/e2e`): Playwright no Chromium contra a stack do compose, sem
+  simulação de rede. Um teste percorre a fila inteira pela interface (livro com um
+  exemplar, empréstimo, reserva, reload, conferência direta na API, devolução, bloqueio de
+  outro leitor e retirada pelo reservado). Outro faz o cadastro, a edição e a exclusão de
+  um leitor com reload no meio. Os dados de cada execução são únicos, então o E2E pode
+  rodar várias vezes no mesmo banco.
+
+Na primeira vez, antes do E2E: `make front-install` e `make front-e2e-install`.
 
 ## Integração contínua
 
-O workflow `.github/workflows/ci-backend.yml` roda no GitHub Actions a cada push na branch
-`projeto-final` e em pull requests para `main`. Ele só dispara quando a mudança mexe em
-`backend/`, no `Makefile` ou no próprio workflow.
+São três workflows no GitHub Actions. Todos rodam a cada push na branch `projeto-final` e
+em pull requests para `main`, e só disparam quando a mudança mexe nas pastas que afetam
+cada um.
 
-São dois jobs:
+- `ci-backend.yml`: mudanças em `backend/`, no `Makefile` ou no próprio workflow. O job
+  `Ruff` roda `make check`. O job `Pytest` sobe um PostgreSQL 16 como service e roda
+  `make test-unit` e `make test-integration`.
+- `ci-frontend.yml`: mudanças em `frontend/`, no `Makefile` ou no próprio workflow. Os jobs
+  `Biome` (`make front-check`), `Vitest` (`make front-test`) e `Build` (`make front-build`)
+  rodam um depois do outro.
+- `ci-e2e.yml`: mudanças em `backend/`, `frontend/`, `docker-compose.yml`, no `Makefile` ou
+  no próprio workflow. Roda `make env`, `make up`, `make front-install`,
+  `make front-e2e-install` e `make e2e`. Se falhar, guarda o relatório do Playwright e os
+  logs do compose. No fim sempre derruba a stack.
 
-- `Ruff`: roda `make check`.
-- `Pytest`: só começa se o `Ruff` passar. Sobe um PostgreSQL 16 como service do job, com
-  um banco de teste descartável, e roda `make test-unit` e `make test-integration` em steps
-  separados.
-
-O `.github/workflows/ci-frontend.yml` segue o mesmo modelo para `frontend/`, com os jobs
-`Biome` (`make front-check`), `Vitest` (`make front-test`) e `Build` (`make front-build`),
-um depois do outro.
-
-Os jobs chamam os mesmos alvos do Makefile usados na máquina local, então o CI roda
-exatamente os mesmos comandos que rodam aqui.
+Os jobs chamam os mesmos alvos do Makefile usados na máquina local.
 
 ## Comandos
 
@@ -258,12 +278,12 @@ $ make help
   format             Formata o código com ruff format
   format-check       Verifica a formatação sem alterar os arquivos
   check              Roda lint e verificação de formatação
-  test               Sobe o banco de testes e roda todos os testes do backend e do frontend
+  test               Roda tudo: Pytest, Vitest e o E2E com a stack do compose no ar
   test-unit          Roda só os testes unitários do backend
   test-integration   Roda só os testes de integração do backend (precisam do banco no ar)
   clean              Remove caches do Python, do ruff e do pytest
   env                Cria o .env a partir do .env.example, se ainda não existir
-  up                 Faz o build e sobe os serviços em segundo plano
+  up                 Faz o build, sobe os serviços e espera todos ficarem saudáveis
   down               Derruba os serviços (os dados do banco ficam no volume)
   build              Faz só o build das imagens
   restart            Derruba e sobe os serviços de novo
@@ -282,7 +302,23 @@ $ make help
   front-check        Roda lint, formatação e ordem dos imports do frontend sem alterar arquivos
   front-test         Roda os testes do frontend (Vitest)
   front-build        Gera o build de produção do frontend em frontend/dist
+  front-e2e-install  Instala o Chromium usado pelo Playwright
+  e2e                Sobe a stack do compose e roda o E2E do Playwright contra ela
   migrate            Aplica as migrations pendentes no banco do compose
   migrate-down       Desfaz a última migration aplicada
   migration          Gera uma migration por autogenerate (MSG="descricao")
 ```
+
+## Acesso
+
+Com os containers no ar e as portas padrão:
+
+- Frontend: http://localhost:5173 (telas em `#/livros`, `#/leitores`, `#/emprestimos`,
+  `#/reservas` e `#/painel`)
+- API: http://localhost:8000
+- Documentação interativa da API: http://localhost:8000/docs
+- Saúde da API: http://localhost:8000/health
+
+## Vídeo
+
+LINK_DO_VIDEO
