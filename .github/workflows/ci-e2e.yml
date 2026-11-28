@@ -1,0 +1,86 @@
+name: CI - E2E
+
+# O E2E usa a stack inteira (banco, API e frontend no compose), então qualquer mudança
+# em uma das partes ou no compose dispara
+on:
+  push:
+    branches: [projeto-final]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker-compose.yml"
+      - "Makefile"
+      - ".github/workflows/ci-e2e.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker-compose.yml"
+      - "Makefile"
+      - ".github/workflows/ci-e2e.yml"
+
+# Um push novo na mesma branch cancela a execução anterior, que já ficou desatualizada
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Playwright
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@v4
+
+      - name: Configura o Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # O .env do CI é o próprio .env.example, com as portas padrão
+      - name: Cria o .env
+        run: make env
+
+      - name: Sobe a stack do compose
+        run: make up
+
+      - name: Instala as dependências do frontend
+        run: make front-install
+
+      - name: Instala o Chromium e as bibliotecas do sistema
+        run: make front-e2e-install PLAYWRIGHT_DEPS=--with-deps
+
+      - name: Roda o E2E
+        run: make e2e
+
+      - name: Guarda o relatório do Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
+
+      - name: Guarda os logs do compose
+        if: failure()
+        run: docker compose logs --no-color > compose.log
+
+      - name: Envia os logs do compose
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose.log
+          retention-days: 7
+
+      - name: Derruba a stack
+        if: always()
+        run: make reset
