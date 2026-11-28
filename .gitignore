@@ -11,6 +11,11 @@ htmlcov/
 node_modules/
 dist/
 
+# Relatórios do Playwright
+playwright-report/
+test-results/
+blob-report/
+
 # Ambiente
 .env
 .env.*
