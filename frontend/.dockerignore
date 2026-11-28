@@ -1,0 +1,9 @@
+# O node_modules local é do Windows: a imagem instala o seu com npm ci
+node_modules/
+dist/
+playwright-report/
+test-results/
+tests/
+playwright.config.js
+Dockerfile
+.dockerignore
